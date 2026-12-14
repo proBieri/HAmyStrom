@@ -1,25 +1,26 @@
 {
   "domain": "mystrom_switch",
   "name": "myStrom Switch",
-  "version": "1.0.0",
-  "documentation": "https://github.com/proBieri/HAmyStrom",
-  "issue_tracker": "https://github.com/proBieri/HAmyStrom/issues",
-  "requirements": ["aiohttp>=3.8.0"],
-  "codeowners": ["@proBieri"],
-  "config_flow": true,
-  "iot_class": "local_polling",
-  "integration_type": "device",
-  "loggers": ["mystrom"],
-  "zeroconf": [
-    {
-      "type": "_hap._tcp.local.",
-      "name": "mystrom-switch*"
-    }
+  "codeowners": [
+    "@proBieri"
   ],
+  "config_flow": true,
   "dhcp": [
     {
       "hostname": "mystrom-switch*",
       "macaddress": "64B473*"
+    }
+  ],
+  "documentation": "https://github.com/proBieri/HAmyStrom",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/proBieri/HAmyStrom/issues",
+  "requirements": [],
+  "version": "1.2.0",
+  "zeroconf": [
+    {
+      "type": "_hap._tcp.local.",
+      "name": "mystrom-switch*"
     }
   ]
 }

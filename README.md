@@ -1,6 +1,6 @@
 # myStrom Switch Integration for Home Assistant
 
-Eine HACS Integration für myStrom WiFi-Schaltsteckdosen mit voller Unterstützung für das Home Assistant Energy Monitoring.
+Eine Integration für myStrom WiFi-Schaltsteckdosen mit voller Unterstützung für das Home Assistant Energy Monitoring.
 
 ## Features
 
@@ -20,22 +20,30 @@ Eine HACS Integration für myStrom WiFi-Schaltsteckdosen mit voller Unterstützu
 
 ## Installation
 
-### HACS (Empfohlen)
+### Home Assistant Marketplace (Empfohlen, ab Home Assistant 2026.11)
+
+[![Repository im Home Assistant Marketplace öffnen.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=proBieri&repository=HAmyStrom&category=integration)
+
+1. Klicken Sie auf den Button oben, oder öffnen Sie **Einstellungen** → **Marketplace** und fügen Sie das Repository `https://github.com/proBieri/HAmyStrom` als Integration hinzu (dafür ist eine GitHub-Verbindung nötig)
+2. Installieren Sie **myStrom Switch**
+3. Starten Sie Home Assistant neu
+
+<!-- ha-marketplace:exclude-start -->
+### HACS (Home Assistant vor 2026.11)
 
 1. Öffnen Sie HACS in Ihrer Home Assistant Installation
-2. Klicken Sie auf "Integrationen"
-3. Klicken Sie auf die drei Punkte oben rechts und wählen Sie "Custom repositories"
-4. Fügen Sie die Repository-URL hinzu: `https://github.com/proBieri/HAmyStrom`
-5. Wählen Sie die Kategorie "Integration"
-6. Klicken Sie auf "Hinzufügen"
-7. Suchen Sie nach "myStrom Switch" und klicken Sie auf "Herunterladen"
-8. Starten Sie Home Assistant neu
+2. Klicken Sie auf die drei Punkte oben rechts und wählen Sie "Custom repositories"
+3. Fügen Sie die Repository-URL hinzu: `https://github.com/proBieri/HAmyStrom`
+4. Wählen Sie die Kategorie "Integration" und klicken Sie auf "Hinzufügen"
+5. Suchen Sie nach "myStrom Switch" und klicken Sie auf "Herunterladen"
+6. Starten Sie Home Assistant neu
 
 ### Manuelle Installation
 
 1. Laden Sie den neuesten Release herunter
 2. Kopieren Sie den Ordner `custom_components/mystrom_switch` in Ihr Home Assistant `config/custom_components/` Verzeichnis
 3. Starten Sie Home Assistant neu
+<!-- ha-marketplace:exclude-end -->
 
 ## Konfiguration
 
@@ -129,11 +137,12 @@ Die Integration nutzt die lokale REST API der myStrom-Geräte:
 ### Energy Sensor zeigt falsche Werte
 Der Energy Sensor berechnet den Verbrauch basierend auf den Leistungsmessungen. Die Genauigkeit hängt vom Update-Intervall ab. Für genaueste Messungen sollte das Gerät kontinuierlich erreichbar sein.
 
+<!-- ha-marketplace:exclude-start -->
 ## Entwicklung
 
 ### Voraussetzungen
-- Home Assistant Core >= 2024.1.0
-- Python >= 3.11
+- Home Assistant Core >= 2025.2.0
+- Python >= 3.13
 
 ### Lokale Entwicklung
 
@@ -147,6 +156,7 @@ ln -s $(pwd)/custom_components/mystrom_switch /path/to/homeassistant/config/cust
 
 # Home Assistant neu starten
 ```
+<!-- ha-marketplace:exclude-end -->
 
 ## Lizenz
 
