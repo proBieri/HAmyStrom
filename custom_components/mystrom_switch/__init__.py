@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_NAME, Platform
@@ -10,61 +10,39 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import DeviceInfo
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN, normalize_mac
+from .const import DOMAIN, normalize_mac
+from .coordinator import MyStromConfigEntry, MyStromCoordinator, MyStromData
 from .entity import device_unique_id
-from .mystrom_api import MyStromAPI
+from .mystrom_api import MyStromAPI, MyStromError
 
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [Platform.SWITCH, Platform.SENSOR]
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: MyStromConfigEntry) -> bool:
     """Set up myStrom Switch from a config entry."""
-    host = entry.data[CONF_HOST]
-    scan_interval = entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
-
-    session = async_get_clientsession(hass)
-    api = MyStromAPI(host, session)
-
-    async def async_update_data():
-        """Fetch data from API."""
-        try:
-            return await api.get_state()
-        except Exception as err:
-            raise UpdateFailed(f"Error communicating with API: {err}") from err
-
-    coordinator = DataUpdateCoordinator(
-        hass,
-        _LOGGER,
-        config_entry=entry,
-        name=f"myStrom Switch {host}",
-        update_method=async_update_data,
-        update_interval=timedelta(seconds=scan_interval),
-    )
-
+    api = MyStromAPI(entry.data[CONF_HOST], async_get_clientsession(hass))
+    coordinator = MyStromCoordinator(hass, entry, api)
     await coordinator.async_config_entry_first_refresh()
 
-    hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN][entry.entry_id] = {
-        "coordinator": coordinator,
-        "api": api,
-        "device_info": await _async_device_info(api, entry),
-    }
+    entry.runtime_data = MyStromData(
+        coordinator=coordinator,
+        api=api,
+        device_info=await _async_device_info(api, entry),
+    )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-
     return True
 
 
 async def _async_device_info(api: MyStromAPI, entry: ConfigEntry) -> DeviceInfo:
     """Build the device info, with MAC and firmware when the device reports them."""
-    info: dict = {}
+    info: dict[str, Any] = {}
     try:
         info = await api.get_info()
-    except Exception:  # noqa: BLE001 - device info is optional
+    except MyStromError:
         _LOGGER.debug("Could not read /info from %s", entry.data[CONF_HOST])
 
     device_info = DeviceInfo(
@@ -78,15 +56,14 @@ async def _async_device_info(api: MyStromAPI, entry: ConfigEntry) -> DeviceInfo:
         device_info["connections"] = {(dr.CONNECTION_NETWORK_MAC, dr.format_mac(mac))}
     if version := info.get("version"):
         device_info["sw_version"] = str(version)
+    if (device_type := info.get("type")) is not None:
+        device_info["model_id"] = str(device_type)
     return device_info
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: MyStromConfigEntry) -> bool:
     """Unload a config entry."""
-    if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        hass.data[DOMAIN].pop(entry.entry_id)
-
-    return unload_ok
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -107,7 +84,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             old_prefix = f"{entry.entry_id}_"
 
             @callback
-            def _migrate_unique_id(entity: er.RegistryEntry) -> dict | None:
+            def _migrate_unique_id(entity: er.RegistryEntry) -> dict[str, Any] | None:
                 if entity.unique_id.startswith(old_prefix):
                     key = entity.unique_id[len(old_prefix):]
                     return {"new_unique_id": f"{base}_{key}"}
@@ -116,12 +93,11 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await er.async_migrate_entries(hass, entry.entry_id, _migrate_unique_id)
 
             dev_reg = dr.async_get(hass)
-            if device := dev_reg.async_get_device(
-                identifiers={(DOMAIN, entry.entry_id)}
-            ):
-                dev_reg.async_update_device(
-                    device.id, new_identifiers={(DOMAIN, base)}
-                )
+            for device in dr.async_entries_for_config_entry(dev_reg, entry.entry_id):
+                if (DOMAIN, entry.entry_id) in device.identifiers:
+                    dev_reg.async_update_device(
+                        device.id, new_identifiers={(DOMAIN, base)}
+                    )
 
         hass.config_entries.async_update_entry(entry, minor_version=2)
         _LOGGER.debug("Migrated %s to version 1.2", entry.title)

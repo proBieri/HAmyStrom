@@ -9,6 +9,12 @@ import aiohttp
 
 _LOGGER = logging.getLogger(__name__)
 
+TIMEOUT = aiohttp.ClientTimeout(total=10)
+
+
+class MyStromError(Exception):
+    """Error talking to a myStrom device."""
+
 
 class MyStromAPI:
     """Class to communicate with myStrom WiFi Switch via REST API."""
@@ -19,97 +25,62 @@ class MyStromAPI:
         self.session = session
         self._base_url = f"http://{host}"
 
-    async def get_state(self) -> dict[str, Any]:
-        """Get current state of the device.
+    async def _get(self, path: str, params: dict[str, str] | None = None) -> Any:
+        """GET a path and return its JSON, or raise MyStromError.
 
-        Returns:
-            Dict with keys:
-            - power: Current power consumption in W
-            - relay: Relay state (True/False)
-            - temperature: Device temperature in °C
+        Failures are logged at debug level only: the coordinator already
+        reports once when a device becomes unavailable and when it is back.
         """
         try:
             async with self.session.get(
-                f"{self._base_url}/report",
-                timeout=aiohttp.ClientTimeout(total=10)
+                f"{self._base_url}{path}", params=params, timeout=TIMEOUT
             ) as response:
                 response.raise_for_status()
-                data = await response.json()
+                return await response.json(content_type=None)
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
+            _LOGGER.debug("Request %s to %s failed: %r", path, self.host, err)
+            raise MyStromError(f"{path} on {self.host} failed: {err!r}") from err
 
-                return {
-                    "power": data.get("power", 0.0),
-                    "relay": data.get("relay", False),
-                    "temperature": data.get("temperature", 0.0),
-                }
-        except aiohttp.ClientError as err:
-            _LOGGER.error("Error fetching myStrom state: %s", err)
-            raise
-        except asyncio.TimeoutError as err:
-            _LOGGER.error("Timeout fetching myStrom state")
-            raise
+    async def get_state(self) -> dict[str, Any]:
+        """Get the current state of the device.
 
-    async def turn_on(self) -> bool:
-        """Turn on the switch."""
-        try:
-            async with self.session.get(
-                f"{self._base_url}/relay",
-                params={"state": "1"},
-                timeout=aiohttp.ClientTimeout(total=10)
-            ) as response:
-                response.raise_for_status()
-                return True
-        except aiohttp.ClientError as err:
-            _LOGGER.error("Error turning on myStrom switch: %s", err)
-            return False
-
-    async def turn_off(self) -> bool:
-        """Turn off the switch."""
-        try:
-            async with self.session.get(
-                f"{self._base_url}/relay",
-                params={"state": "0"},
-                timeout=aiohttp.ClientTimeout(total=10)
-            ) as response:
-                response.raise_for_status()
-                return True
-        except aiohttp.ClientError as err:
-            _LOGGER.error("Error turning off myStrom switch: %s", err)
-            return False
-
-    async def toggle(self) -> bool:
-        """Toggle the switch."""
-        try:
-            async with self.session.get(
-                f"{self._base_url}/toggle",
-                timeout=aiohttp.ClientTimeout(total=10)
-            ) as response:
-                response.raise_for_status()
-                return True
-        except aiohttp.ClientError as err:
-            _LOGGER.error("Error toggling myStrom switch: %s", err)
-            return False
+        Returns a dict with:
+        - power: current power in W, or None
+        - relay: relay state (True/False)
+        - temperature: temperature in °C, or None
+        - energy_since_boot: energy in Ws since the device booted, or None
+          (firmware without the counter)
+        - boot_id: id of the current boot, or None
+        """
+        data = await self._get("/report")
+        return {
+            "power": data.get("power"),
+            "relay": bool(data.get("relay", False)),
+            "temperature": data.get("temperature"),
+            "energy_since_boot": data.get("energy_since_boot"),
+            "boot_id": data.get("boot_id"),
+        }
 
     async def get_info(self) -> dict[str, Any]:
-        """Get device information.
+        """Get device information (MAC, firmware version, type, network)."""
+        return await self._get("/info")
 
-        Returns:
-            Dict with device info like MAC address, version, etc.
-        """
-        try:
-            async with self.session.get(
-                f"{self._base_url}/info",
-                timeout=aiohttp.ClientTimeout(total=10)
-            ) as response:
-                response.raise_for_status()
-                return await response.json()
-        except aiohttp.ClientError as err:
-            _LOGGER.error("Error fetching myStrom info: %s", err)
-            raise
+    async def turn_on(self) -> None:
+        """Turn on the switch."""
+        await self._get("/relay", {"state": "1"})
+
+    async def turn_off(self) -> None:
+        """Turn off the switch."""
+        await self._get("/relay", {"state": "0"})
+
+    async def toggle(self) -> None:
+        """Toggle the switch."""
+        await self._get("/toggle")
 
     async def test_connection(self) -> bool:
         """Test if the device is reachable."""
         try:
             await self.get_state()
-            return True
-        except Exception:
+        except MyStromError:
             return False
+        return True

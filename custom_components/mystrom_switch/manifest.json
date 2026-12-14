@@ -7,8 +7,7 @@
   "config_flow": true,
   "dhcp": [
     {
-      "hostname": "mystrom-switch*",
-      "macaddress": "64B473*"
+      "hostname": "mystrom-switch*"
     }
   ],
   "documentation": "https://github.com/proBieri/HAmyStrom",

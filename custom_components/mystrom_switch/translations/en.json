@@ -3,36 +3,74 @@
     "step": {
       "user": {
         "title": "Connect to myStrom Switch",
-        "description": "Enter the IP address of your myStrom WiFi Switch",
+        "description": "Enter the IP address of your myStrom WiFi Switch.",
         "data": {
-          "host": "IP Address",
+          "host": "IP address",
           "scan_interval": "Update interval (seconds)"
         },
         "data_description": {
-          "scan_interval": "How often to poll the device for updates (5-300 seconds, default: 10)"
+          "host": "The IP address or host name of the switch.",
+          "scan_interval": "How often to poll the device (5-300 seconds, default 10)."
         }
       },
       "name": {
-        "title": "Name Device",
-        "description": "Enter a name for your myStrom device",
+        "title": "Name the device",
+        "description": "Enter a name for your myStrom device.",
         "data": {
           "name": "Name"
         },
         "data_description": {
-          "name": "A unique name for this device (e.g., 'Coffee Machine', 'Living Room Heater')"
+          "name": "For example 'Coffee machine' or 'Living room heater'."
         }
       },
       "discovery_confirm": {
-        "title": "Confirm myStrom Switch",
-        "description": "A myStrom Switch was discovered at {host}. Do you want to add it to Home Assistant?"
+        "title": "Add discovered myStrom Switch",
+        "description": "A myStrom Switch was found at {host}. Enter a name to add it to Home Assistant.",
+        "data": {
+          "name": "Name"
+        },
+        "data_description": {
+          "name": "For example 'Coffee machine' or 'Living room heater'."
+        }
+      },
+      "reconfigure": {
+        "title": "Change the address",
+        "description": "Enter the new IP address of this myStrom Switch.",
+        "data": {
+          "host": "IP address"
+        },
+        "data_description": {
+          "host": "The IP address or host name of the switch."
+        }
       }
     },
     "error": {
-      "cannot_connect": "Failed to connect to the device. Please check the IP address and ensure the device is powered on and connected to the network.",
-      "unknown": "Unexpected error occurred"
+      "cannot_connect": "Failed to connect to the device. Check the IP address and make sure the device is powered on and connected to the network.",
+      "unknown": "Unexpected error"
     },
     "abort": {
-      "already_configured": "Device is already configured"
+      "already_configured": "Device is already configured",
+      "cannot_connect": "Failed to connect to the device.",
+      "reconfigure_successful": "The address was updated.",
+      "unique_id_mismatch": "A different myStrom device answers at this address. Enter the address of this device."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "myStrom Switch options",
+        "data": {
+          "scan_interval": "Update interval (seconds)"
+        },
+        "data_description": {
+          "scan_interval": "How often to poll the device (5-300 seconds)."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "command_failed": {
+      "message": "The myStrom Switch at {host} did not respond to the command."
     }
   }
 }

@@ -4,55 +4,65 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import aiohttp
 import voluptuous as vol
 
-from homeassistant import config_entries
-from homeassistant.config_entries import ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
 from homeassistant.const import CONF_HOST, CONF_NAME
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN, normalize_mac
-from .mystrom_api import MyStromAPI
+from .coordinator import scan_interval
+from .mystrom_api import MyStromAPI, MyStromError
 
 _LOGGER = logging.getLogger(__name__)
+
+DEFAULT_NAME = "myStrom Switch"
+
+SCAN_INTERVAL_VALIDATOR = vol.All(vol.Coerce(int), vol.Range(min=5, max=300))
 
 STEP_USER_DATA_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_HOST): str,
-        vol.Optional(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): vol.All(
-            vol.Coerce(int), vol.Range(min=5, max=300)
+        vol.Optional(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): (
+            SCAN_INTERVAL_VALIDATOR
         ),
     }
 )
 
+STEP_NAME_DATA_SCHEMA = vol.Schema(
+    {vol.Optional(CONF_NAME, default=DEFAULT_NAME): str}
+)
 
-async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, Any]:
-    """Validate the user input allows us to connect.
 
-    Data has the keys from STEP_USER_DATA_SCHEMA with values provided by the user.
+class CannotConnect(Exception):
+    """Error to indicate we cannot connect."""
+
+
+async def async_get_device_id(hass: HomeAssistant, host: str) -> str:
+    """Check that a myStrom device answers at host and return its unique id.
+
+    The unique id is the MAC; if /info does not give one, it falls back to
+    an id derived from the host.
     """
-    session = async_get_clientsession(hass)
-    api = MyStromAPI(data[CONF_HOST], session)
-
+    api = MyStromAPI(host, async_get_clientsession(hass))
     if not await api.test_connection():
         raise CannotConnect
-
-    # Get device info for unique ID
     try:
         info = await api.get_info()
-        mac = normalize_mac(info.get("mac")) or data[CONF_HOST].replace(".", "_")
-    except Exception:
-        # Fallback if info endpoint doesn't work
-        mac = data[CONF_HOST].replace(".", "_")
-
-    return {"title": "myStrom Switch", "mac": mac}
+    except MyStromError:
+        info = {}
+    return normalize_mac(info.get("mac")) or host.replace(".", "_")
 
 
-class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+class MyStromConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for myStrom Switch."""
 
     VERSION = 1
@@ -60,128 +70,159 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         """Initialize the config flow."""
-        self._discovered_host: str | None = None
-        self._discovered_mac: str | None = None
+        self._data: dict[str, Any] = {}
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> MyStromOptionsFlow:
+        """Return the options flow."""
+        return MyStromOptionsFlow()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Handle the initial step."""
+        """Ask for the host and the poll interval."""
         errors: dict[str, str] = {}
 
         if user_input is not None:
             try:
-                info = await validate_input(self.hass, user_input)
+                device_id = await async_get_device_id(self.hass, user_input[CONF_HOST])
             except CannotConnect:
                 errors["base"] = "cannot_connect"
-            except Exception:  # pylint: disable=broad-except
+            except Exception:  # noqa: BLE001
                 _LOGGER.exception("Unexpected exception")
                 errors["base"] = "unknown"
             else:
-                # Set unique ID to prevent duplicate entries
-                await self.async_set_unique_id(info["mac"])
+                await self.async_set_unique_id(device_id)
                 self._abort_if_unique_id_configured()
-
-                # Store data for next step
-                self._discovered_host = user_input[CONF_HOST]
-                self._discovered_mac = info["mac"]
-
-                # Store config data for name step
-                self.context["user_input"] = user_input
-
+                self._data = dict(user_input)
                 return await self.async_step_name()
 
         return self.async_show_form(
-            step_id="user", data_schema=STEP_USER_DATA_SCHEMA, errors=errors
+            step_id="user",
+            data_schema=self.add_suggested_values_to_schema(
+                STEP_USER_DATA_SCHEMA, user_input
+            ),
+            errors=errors,
         )
 
     async def async_step_name(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Handle the name step."""
+        """Ask for the device name."""
         if user_input is not None:
-            # Combine data from both steps
-            config_data = self.context["user_input"]
-            config_data[CONF_NAME] = user_input[CONF_NAME]
+            return self._create_entry(user_input.get(CONF_NAME))
 
-            title = user_input[CONF_NAME] if user_input[CONF_NAME] else "myStrom Switch"
-
-            return self.async_create_entry(title=title, data=config_data)
-
-        # Default name suggestion
-        suggested_name = f"myStrom Switch"
-
-        return self.async_show_form(
-            step_id="name",
-            data_schema=vol.Schema({
-                vol.Optional(CONF_NAME, default=suggested_name): str,
-            }),
-        )
+        return self.async_show_form(step_id="name", data_schema=STEP_NAME_DATA_SCHEMA)
 
     async def async_step_zeroconf(
         self, discovery_info: ZeroconfServiceInfo
     ) -> ConfigFlowResult:
         """Handle zeroconf discovery."""
-        host = discovery_info.host
-
-        # Try to get MAC address from device info
-        session = async_get_clientsession(self.hass)
-        api = MyStromAPI(host, session)
-
+        host = str(discovery_info.host)
         try:
-            info = await api.get_info()
-            mac = normalize_mac(info.get("mac")) or host.replace(".", "_")
-        except Exception:
-            mac = host.replace(".", "_")
-
-        # Set unique ID to prevent duplicate entries
-        await self.async_set_unique_id(mac)
-        self._abort_if_unique_id_configured()
-
-        # Store the discovered host for confirmation step
-        self.context["title_placeholders"] = {"host": host}
-
-        return await self.async_step_discovery_confirm()
+            device_id = await async_get_device_id(self.hass, host)
+        except CannotConnect:
+            return self.async_abort(reason="cannot_connect")
+        await self.async_set_unique_id(device_id)
+        return await self._async_handle_discovery(host)
 
     async def async_step_dhcp(
         self, discovery_info: DhcpServiceInfo
     ) -> ConfigFlowResult:
         """Handle dhcp discovery."""
         host = discovery_info.ip
-        mac = normalize_mac(discovery_info.macaddress) or discovery_info.macaddress
+        device_id = normalize_mac(discovery_info.macaddress) or discovery_info.macaddress
+        # A known device at a new address: store the new address and reload,
+        # before talking to the device.
+        await self.async_set_unique_id(device_id)
+        self._abort_if_unique_id_configured(updates={CONF_HOST: host})
 
-        # Set unique ID to prevent duplicate entries
-        await self.async_set_unique_id(mac)
-        self._abort_if_unique_id_configured()
-
-        # Verify it's a myStrom device by testing connection
-        session = async_get_clientsession(self.hass)
-        api = MyStromAPI(host, session)
-
+        api = MyStromAPI(host, async_get_clientsession(self.hass))
         if not await api.test_connection():
             return self.async_abort(reason="cannot_connect")
+        return await self._async_handle_discovery(host)
 
-        # Store the discovered host for confirmation step
+    async def _async_handle_discovery(self, host: str) -> ConfigFlowResult:
+        """Update a known device's address, or offer to add a new one.
+
+        The caller has set the unique id.
+        """
+        self._abort_if_unique_id_configured(updates={CONF_HOST: host})
+        self._async_abort_entries_match({CONF_HOST: host})
+
+        self._data = {CONF_HOST: host, CONF_SCAN_INTERVAL: DEFAULT_SCAN_INTERVAL}
         self.context["title_placeholders"] = {"host": host}
-
         return await self.async_step_discovery_confirm()
 
     async def async_step_discovery_confirm(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Confirm discovery."""
+        """Confirm a discovered device and ask for its name."""
         if user_input is not None:
-            host = self.context["title_placeholders"]["host"]
-            return self.async_create_entry(
-                title="myStrom Switch",
-                data={CONF_HOST: host, CONF_SCAN_INTERVAL: DEFAULT_SCAN_INTERVAL},
-            )
+            return self._create_entry(user_input.get(CONF_NAME))
 
         return self.async_show_form(
             step_id="discovery_confirm",
-            description_placeholders=self.context["title_placeholders"],
+            data_schema=STEP_NAME_DATA_SCHEMA,
+            description_placeholders={"host": self._data[CONF_HOST]},
         )
 
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the address of a device."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
 
-class CannotConnect(Exception):
-    """Error to indicate we cannot connect."""
+        if user_input is not None:
+            host = user_input[CONF_HOST]
+            try:
+                device_id = await async_get_device_id(self.hass, host)
+            except CannotConnect:
+                errors["base"] = "cannot_connect"
+            except Exception:  # noqa: BLE001
+                _LOGGER.exception("Unexpected exception")
+                errors["base"] = "unknown"
+            else:
+                await self.async_set_unique_id(device_id)
+                self._abort_if_unique_id_mismatch()
+                return self.async_update_reload_and_abort(
+                    entry, data_updates={CONF_HOST: host}
+                )
+
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema({vol.Required(CONF_HOST): str}),
+                user_input or {CONF_HOST: entry.data[CONF_HOST]},
+            ),
+            errors=errors,
+        )
+
+    def _create_entry(self, name: str | None) -> ConfigFlowResult:
+        """Create the entry with the collected data and the given name."""
+        name = (name or "").strip() or DEFAULT_NAME
+        return self.async_create_entry(title=name, data={**self._data, CONF_NAME: name})
+
+
+class MyStromOptionsFlow(OptionsFlowWithReload):
+    """Change the poll interval; the entry reloads on save."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Manage the options."""
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_SCAN_INTERVAL, default=scan_interval(self.config_entry)
+                    ): SCAN_INTERVAL_VALIDATOR
+                }
+            ),
+        )

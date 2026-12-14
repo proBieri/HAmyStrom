@@ -3,36 +3,74 @@
     "step": {
       "user": {
         "title": "Mit myStrom Switch verbinden",
-        "description": "Geben Sie die IP-Adresse Ihrer myStrom WiFi-Schaltsteckdose ein",
+        "description": "Geben Sie die IP-Adresse Ihrer myStrom WiFi-Schaltsteckdose ein.",
         "data": {
           "host": "IP-Adresse",
           "scan_interval": "Aktualisierungsintervall (Sekunden)"
         },
         "data_description": {
-          "scan_interval": "Wie oft die Daten vom Gerät abgerufen werden sollen (5-300 Sekunden, Standard: 10)"
+          "host": "Die IP-Adresse oder der Hostname der Steckdose.",
+          "scan_interval": "Wie oft das Gerät abgefragt wird (5-300 Sekunden, Standard 10)."
         }
       },
       "name": {
         "title": "Gerät benennen",
-        "description": "Geben Sie einen Namen für Ihr myStrom-Gerät ein",
+        "description": "Geben Sie einen Namen für Ihr myStrom-Gerät ein.",
         "data": {
           "name": "Name"
         },
         "data_description": {
-          "name": "Ein eindeutiger Name für dieses Gerät (z.B. 'Kaffeemaschine', 'Heizung Wohnzimmer')"
+          "name": "Zum Beispiel 'Kaffeemaschine' oder 'Heizung Wohnzimmer'."
         }
       },
       "discovery_confirm": {
-        "title": "myStrom Switch bestätigen",
-        "description": "Ein myStrom Switch wurde unter {host} gefunden. Möchten Sie ihn zu Home Assistant hinzufügen?"
+        "title": "Gefundenen myStrom Switch hinzufügen",
+        "description": "Unter {host} wurde ein myStrom Switch gefunden. Geben Sie einen Namen ein, um ihn zu Home Assistant hinzuzufügen.",
+        "data": {
+          "name": "Name"
+        },
+        "data_description": {
+          "name": "Zum Beispiel 'Kaffeemaschine' oder 'Heizung Wohnzimmer'."
+        }
+      },
+      "reconfigure": {
+        "title": "Adresse ändern",
+        "description": "Geben Sie die neue IP-Adresse dieses myStrom Switch ein.",
+        "data": {
+          "host": "IP-Adresse"
+        },
+        "data_description": {
+          "host": "Die IP-Adresse oder der Hostname der Steckdose."
+        }
       }
     },
     "error": {
-      "cannot_connect": "Verbindung zum Gerät fehlgeschlagen. Bitte überprüfen Sie die IP-Adresse und stellen Sie sicher, dass das Gerät eingeschaltet und mit dem Netzwerk verbunden ist.",
-      "unknown": "Unerwarteter Fehler aufgetreten"
+      "cannot_connect": "Verbindung zum Gerät fehlgeschlagen. Bitte prüfen Sie die IP-Adresse und ob das Gerät eingeschaltet und mit dem Netzwerk verbunden ist.",
+      "unknown": "Unerwarteter Fehler"
     },
     "abort": {
-      "already_configured": "Gerät ist bereits konfiguriert"
+      "already_configured": "Gerät ist bereits konfiguriert",
+      "cannot_connect": "Verbindung zum Gerät fehlgeschlagen.",
+      "reconfigure_successful": "Die Adresse wurde geändert.",
+      "unique_id_mismatch": "Unter dieser Adresse antwortet ein anderes myStrom-Gerät. Geben Sie die Adresse dieses Geräts ein."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "myStrom Switch Optionen",
+        "data": {
+          "scan_interval": "Aktualisierungsintervall (Sekunden)"
+        },
+        "data_description": {
+          "scan_interval": "Wie oft das Gerät abgefragt wird (5-300 Sekunden)."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "command_failed": {
+      "message": "Der myStrom Switch unter {host} hat nicht auf den Befehl reagiert."
     }
   }
 }
