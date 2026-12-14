@@ -15,7 +15,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
-from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN
+from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN, normalize_mac
 from .mystrom_api import MyStromAPI
 
 _LOGGER = logging.getLogger(__name__)
@@ -44,7 +44,7 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
     # Get device info for unique ID
     try:
         info = await api.get_info()
-        mac = info.get("mac", data[CONF_HOST].replace(".", "_"))
+        mac = normalize_mac(info.get("mac")) or data[CONF_HOST].replace(".", "_")
     except Exception:
         # Fallback if info endpoint doesn't work
         mac = data[CONF_HOST].replace(".", "_")
@@ -56,6 +56,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for myStrom Switch."""
 
     VERSION = 1
+    MINOR_VERSION = 2
 
     def __init__(self) -> None:
         """Initialize the config flow."""
@@ -129,7 +130,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         try:
             info = await api.get_info()
-            mac = info.get("mac", host.replace(".", "_"))
+            mac = normalize_mac(info.get("mac")) or host.replace(".", "_")
         except Exception:
             mac = host.replace(".", "_")
 
@@ -147,7 +148,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Handle dhcp discovery."""
         host = discovery_info.ip
-        mac = discovery_info.macaddress.replace(":", "").upper()
+        mac = normalize_mac(discovery_info.macaddress) or discovery_info.macaddress
 
         # Set unique ID to prevent duplicate entries
         await self.async_set_unique_id(mac)
